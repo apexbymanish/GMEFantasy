@@ -15,6 +15,7 @@ The page must be self-contained either way: the FPL API blocks cross-origin
 requests, and a published page cannot fetch a sibling file.
 """
 import json
+import os
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -61,9 +62,18 @@ def main():
     app = HERE.joinpath("app.js").read_text()
     raw = with_codenames(HERE.joinpath("data.json").read_text())
 
+    # When built in CI with a PAY_TOKEN secret, inject it so the dashboard
+    # can trigger the mark-paid workflow via the GitHub API.
+    pay_token = os.environ.get("PAY_TOKEN", "")
+    token_script = (
+        f'<script>window.__PAY_TOKEN="{pay_token}";</script>'
+        if pay_token else ""
+    )
+
     def render(data):
         return (page.replace("__DATA__", data)
-                    .replace('<script src="app.js"></script>', f"<script>\n{app}\n</script>"))
+                    .replace('<script src="app.js"></script>',
+                             f"{token_script}<script>\n{app}\n</script>"))
 
     for path, data, label in (
         (HERE / "index.html", raw, "with names"),

@@ -1,0 +1,51 @@
+# Mark a gameweek's prizes as paid, triggered from the dashboard.
+#
+# The dashboard calls the GitHub API to dispatch this workflow, passing
+# the gameweek number.  The workflow runs `fpl pay`, commits the updated
+# payments.json, and the existing Publish workflow picks up the push.
+name: Mark paid
+
+on:
+  workflow_dispatch:
+    inputs:
+      gameweek:
+        description: "Gameweek number to mark as paid"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mark-paid
+  cancel-in-progress: false
+
+jobs:
+  pay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Export latest data
+        run: python -m fpl export
+
+      - name: Mark paid
+        run: python -m fpl pay ${{ inputs.gameweek }} --on "$(date -u +%Y-%m-%d)"
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add payments.json
+          if git diff --cached --quiet; then
+            echo "No change to payments.json."
+            exit 0
+          fi
+          git commit -m "Pay GW${{ inputs.gameweek }}"
+          git pull --rebase --quiet
+          git push

@@ -795,6 +795,25 @@ function saveLocal() {
   } catch (e) { /* private mode: the toggle still works for this visit */ }
 }
 
+/* Trigger the mark-paid GitHub Actions workflow for a gameweek.
+   Only available when the page was built with PAY_TOKEN injected. */
+async function dispatchMarkPaid(gw) {
+  const token = window.__PAY_TOKEN;
+  if (!token) return;
+  const res = await fetch(
+    "https://api.github.com/repos/apexbymanish/GMEFantasy/actions/workflows/mark-paid.yml/dispatches",
+    {
+      method: "POST",
+      headers: {
+        Accept: "application/vnd.github+json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ ref: "main", inputs: { gameweek: String(gw) } }),
+    }
+  );
+  if (!res.ok) throw new Error(`GitHub API ${res.status}`);
+}
+
 $("pay-table").addEventListener("click", async e => {
   const btn = e.target.closest(".pay");
   if (!btn || btn.disabled) return;
@@ -802,8 +821,22 @@ $("pay-table").addEventListener("click", async e => {
   const nowPaid = !paidIds.has(line.id);
 
   if (mode === "local") {
+    // Optimistic update in localStorage
     overrides[line.id] = nowPaid;
-    applyOverrides(); saveLocal(); renderMoney(); return;
+    applyOverrides(); saveLocal(); renderMoney();
+
+    // Fire the GitHub workflow so the change persists to payments.json
+    if (nowPaid && window.__PAY_TOKEN) {
+      try {
+        await dispatchMarkPaid(line.gw);
+        $("pay-note").innerHTML =
+          "Payment submitted — site will update shortly.";
+      } catch (err) {
+        $("pay-note").textContent =
+          "Saved locally, but could not trigger rebuild: " + err.message;
+      }
+    }
+    return;
   }
   btn.disabled = true;
   try {
